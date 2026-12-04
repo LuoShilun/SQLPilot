@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SQLPilot · 自然语言查询</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <script defer src="/static/app.js"></script>
+  <script defer src="/static/settings.js"></script>
+  <script defer src="/static/evaluations.js"></script>
+</head>
+<body>
+  <aside class="rail" aria-label="工作区">
+    <a class="brand" href="/"><span class="brand-mark" aria-hidden="true">›_</span><span>SQLPilot</span></a>
+    <nav aria-label="主导航">
+      <button id="nav-query" class="nav-button active" type="button" aria-current="page"><span aria-hidden="true">›_</span>查询工作台</button>
+      <button id="nav-bird" class="nav-button" type="button"><span aria-hidden="true">≡</span>BIRD 评测</button>
+      <button id="nav-settings" class="nav-button" type="button"><span aria-hidden="true">⚙</span>设置</button>
+    </nav>
+    <div class="recent" id="recent" hidden>
+      <div class="rail-label">本次会话</div>
+      <div id="recent-list"></div>
+    </div>
+    <div class="rail-foot"><span class="status-dot" aria-hidden="true"></span>本机工作区</div>
+  </aside>
+  <div class="desktop">
+    <header class="top">
+      <span id="breadcrumb" class="breadcrumb">工作区 / 查询工作台</span>
+      <span id="server-status" class="status-pill" role="status">正在检查配置</span>
+    </header>
+    <main class="shell">
+    <section id="query-view" aria-labelledby="page-title">
+      <div class="view-heading">
+        <h1 id="page-title">查询工作台</h1>
+        <span class="view-tag">只读会话</span>
+      </div>
+      <div class="workspace">
+        <div class="main-column">
+          <section class="panel composer" aria-labelledby="ask-title">
+            <h2 id="ask-title">新查询</h2>
+            <form id="query-form">
+              <label class="sr-only" for="question">自然语言问题</label>
+              <textarea id="question" maxlength="1300" required minlength="2" placeholder="例如：按产品类型统计平均保费和产品数量"></textarea>
+              <div id="examples" class="examples" aria-label="示例问题"></div>
+              <div class="controls">
+                <label for="mode">生成方式 <select id="mode"><option value="rag">完整 Agent</option><option value="baseline">全量 Schema 基线</option></select></label>
+                <label for="use-rag"><input id="use-rag" type="checkbox" checked> 文档 RAG</label>
+                <label for="query-model-profile">模型配置 <select id="query-model-profile"><option value="">默认配置</option></select></label>
+                <span class="submit-group"><kbd>Ctrl + Enter</kbd><button id="run" class="primary" type="submit"><span>执行查询</span><span aria-hidden="true">↵</span></button></span>
+              </div>
+            </form>
+          </section>
+          <section class="panel results" aria-labelledby="result-title">
+            <div class="panel-heading">
+              <h2 id="result-title">查询结果</h2><span id="query-meta"></span>
+            </div>
+            <div class="tabs" role="group" aria-label="查询详情">
+              <button class="tab active" type="button" data-tab="result" aria-pressed="true">结果</button>
+              <button class="tab" type="button" data-tab="sql" aria-pressed="false">SQL</button>
+              <button class="tab" type="button" data-tab="trace" aria-pressed="false">执行轨迹</button>
+            </div>
+            <div id="result-body" aria-live="polite" class="result-body"></div>
+          </section>
+        </div>
+        <aside class="sidebar" aria-label="数据源与检索">
+          <section class="panel source">
+            <h2>数据源</h2>
+            <label for="source">数据库
+              <select id="source"><option value="insurance">保险源库 · PostgreSQL</option><option id="insurance-demo-option" value="insurance_demo" hidden disabled>保险演示库 · 合成数据</option><option value="bird">BIRD Mini-Dev · SQLite</option></select>
+            </label>
+            <label id="bird-db-picker" for="bird-db" hidden>评测数据库 <select id="bird-db"></select></label>
+            <div id="catalog-meta" class="catalog-meta"></div>
+            <div id="catalog" class="catalog"></div>
+          </section>
+          <section class="panel retrieval" aria-labelledby="retrieval-title">
+            <h2 id="retrieval-title">查询上下文</h2>
+            <div id="retrieval-body" class="retrieval-body"></div>
+          </section>
+        </aside>
+      </div>
+    </section>
+    <section id="benchmark-view" hidden aria-labelledby="bench-title">
+      <h1 id="bench-title">BIRD Mini-Dev 评测</h1>
+      <p id="evaluation-dataset" class="benchmark-intro">正在读取 SQLite 数据集…</p>
+      <section class="panel bench-section">
+        <div class="settings-heading"><h2>新建评测</h2><p>选择已保存的模型配置。模型名称可仅为本次评测修改。</p></div>
+        <form id="evaluation-form">
+          <div class="form-grid">
+            <label class="wide">模型配置<select name="model_profile_id"><option value="">默认配置</option></select></label>
+            <label>SQL 生成模型<input name="model" maxlength="120" required></label>
+            <label>意图提取模型<input name="intent_model" maxlength="120"></label>
+            <label>评测配置<select name="mode"><option value="rag">完整 Agent</option><option value="baseline">全量 Schema 基线</option></select></label>
+            <label>抽样题数<input name="limit" type="number" min="1" max="500" value="20" required></label>
+            <label>抽样种子<input name="seed" type="number" min="0" max="2147483647" value="20261123" required></label>
+            <label>正确题重复计时<select name="repeats"><option value="0">仅评测 EX</option><option value="3">3 次 · EX / VES / R-VES</option><option value="5">5 次 · EX / VES / R-VES</option><option value="10">10 次 · EX / VES / R-VES</option></select></label>
+            <label class="switch wide"><input name="evidence" type="checkbox" checked>提供官方 evidence</label>
+          </div>
+          <fieldset id="evaluation-rag" class="evaluation-docs">
+            <legend>本次使用的 RAG 文档</legend>
+            <div id="evaluation-docs"></div>
+            <button id="evaluation-select-docs" class="doc-action" type="button">全选或清空</button>
+            <p class="empty">只勾选业务词典、表结构说明等资料。含评测题答案或参考 SQL 的文档会污染结果。</p>
+            <button id="evaluation-doc-settings" class="doc-action" type="button">管理 RAG 文档</button>
+          </fieldset>
+          <div class="actions"><button id="start-evaluation" class="primary" type="submit" disabled>开始评测</button></div>
+          <p id="evaluation-status" class="setting-status" role="status"></p>
+        </form>
+      </section>
+      <section class="panel bench-section evaluation-section" aria-labelledby="evaluation-history-title">
+        <h2 id="evaluation-history-title">评测记录</h2>
+        <div id="evaluation-detail" class="evaluation-detail" aria-live="polite"></div>
+        <div id="evaluation-history" class="evaluation-history"></div>
+      </section>
+      <details class="evaluation-archive">
+        <summary>项目初始评测</summary>
+        <div id="bench-results" class="bench-results" aria-live="polite"></div>
+      </details>
+      <section class="panel metrics-guide">
+        <h2>指标口径</h2>
+        <dl>
+          <div><dt>EX</dt><dd>预测 SQL 与参考 SQL 的结果集合相同的题目比例。</dd></div>
+          <div><dt>VES</dt><dd>仅正确题计分，取参考用时与预测用时之比的平方根，再对全体题目平均。</dd></div>
+          <div><dt>R-VES</dt><dd>将相对用时换算为官方奖励档位，取奖励平方根，再对全体题目平均。</dd></div>
+        </dl>
+        <a href="https://github.com/bird-bench/mini_dev" target="_blank" rel="noreferrer">BIRD Mini-Dev 评测说明 ↗</a>
+      </section>
+      <section class="panel metrics-guide benchmark-reference">
+        <h2>公开评测水位</h2>
+        <dl>
+          <div><dt>Mini-Dev</dt><dd>SQLite 全量 500 道题。官方数据卡中 Claude Opus 5.5 的 EX 为 90.00%，GPT-6.1 Sol 为 88.00%，Qwen3.8-Flash-Next 为 70.20%。</dd></div>
+          <div><dt>BIRD 主榜</dt><dd>Test EX 中 AskData 为 83.40%，人工为 92.96%。两项均使用 Oracle Knowledge。</dd></div>
+        </dl>
+        <a href="https://huggingface.co/datasets/birdsql/bird_mini_dev" target="_blank" rel="noreferrer">Mini-Dev 数据卡 ↗</a>
+        <a href="https://bird-bench.github.io/" target="_blank" rel="noreferrer">BIRD 主榜 ↗</a>
+      </section>
+    </section>
+    <section id="settings-view" hidden aria-labelledby="settings-title">
+      <h1 id="settings-title">设置</h1>
+      <div class="settings-nav" role="group" aria-label="设置类别">
+        <button type="button" class="active" data-setting="model" aria-pressed="true">模型</button>
+        <button type="button" data-setting="database" aria-pressed="false">数据源</button>
+        <button type="button" data-setting="rag" aria-pressed="false">RAG 文档</button>
+      </div>
+      <p id="settings-load-status" class="empty" role="status"></p>
+      <section data-settings-pane="model" class="settings-pane">
+        <form id="model-form" class="settings-form">
+          <div class="settings-heading"><h2>模型配置</h2></div>
+          <div class="actions model-toolbar">
+            <label for="saved-model-profile">已保存的模型配置</label>
+            <select id="saved-model-profile" aria-label="已保存的模型配置"></select>
+            <button type="button" id="new-model-profile">新增配置</button>
+          </div>
+          <p id="model-profile-default" class="setting-status"></p>
+          <div class="form-grid">
+            <label class="wide">配置名称<input name="name" required maxlength="80" placeholder="例如：日常查询或 BIRD 对照"></label>
+            <label class="wide" id="reuse-model-service">沿用已保存的服务<select name="reuse_profile_id" aria-label="沿用已保存的服务"></select></label>
+            <label class="wide">接口地址<input name="base_url" type="url" required maxlength="500" placeholder="https://…/v1"></label>
+            <label>接口协议<select name="wire_api"><option value="chat_completions">Chat Completions</option><option value="responses">Responses</option></select></label>
+            <label>SQL 生成模型<input name="model" required maxlength="120" placeholder="qwen-plus"></label>
+            <label>意图提取模型<input name="intent_model" maxlength="120" placeholder="留空时使用 SQL 生成模型"></label>
+            <label>API 密钥<input name="api_key" type="password" autocomplete="new-password" maxlength="4000" placeholder="留空保留同一服务的密钥"></label>
+            <label>请求超时（秒）<input name="timeout" type="number" min="5" max="180" required></label>
+            <label class="switch wide" id="dashscope-thinking"><input name="disable_thinking" type="checkbox">发送 DashScope 非思考模式参数</label>
+          </div>
+          <div class="actions"><button type="submit" class="primary">保存配置</button><button type="button" id="test-model-profile">测试此配置</button><button type="button" id="activate-model-profile">设为默认</button></div>
+          <p class="setting-status" role="status"></p>
+        </form>
+      </section>
+      <section data-settings-pane="database" class="settings-pane" hidden>
+        <form id="database-form" class="settings-form">
+          <div class="settings-heading"><h2>保险 PostgreSQL</h2><p>工作台通过这个连接读取保险业务表。</p></div>
+          <div class="form-grid">
+            <label>服务器地址<input name="host" required maxlength="253" placeholder="127.0.0.1"></label>
+            <label>端口<input name="port" type="number" min="1" max="65535" required></label>
+            <label>源数据库<input name="dbname" required maxlength="128" placeholder="insurance"></label>
+            <label>演示数据库<input name="demo_dbname" maxlength="128" placeholder="insurance_demo（可选）"></label>
+            <label>查询用户<input name="user" required maxlength="128"></label>
+            <label>数据库密码<input name="password" type="password" autocomplete="new-password" maxlength="2000"></label>
+            <label>TLS 模式<select name="sslmode">
+              <option value="verify-ca">校验证书（verify-ca）</option><option value="verify-full">校验证书和主机（verify-full）</option>
+              <option value="require">要求 TLS（require）</option><option value="disable">禁用（仅本机）</option>
+            </select></label>
+            <label class="wide">CA 证书路径<input name="sslrootcert" maxlength="500" placeholder="本机证书文件路径"></label>
+          </div>
+          <div class="settings-heading settings-divider"><h2>BIRD Mini-Dev</h2><p>填写包含 dev_databases 子目录的本机数据集目录。</p></div>
+          <div class="form-grid"><label class="wide">SQLite 数据集目录<input name="bird_dir" required maxlength="500" placeholder=".data/bird-mini-dev"></label></div>
+          <div class="actions"><button type="submit" class="primary">保存数据源</button><button type="button" data-test="postgres">测试源库</button><button type="button" data-test="demo">测试演示库</button><button type="button" data-test="bird">检查 BIRD 目录</button></div>
+          <p class="setting-status" role="status"></p>
+        </form>
+      </section>
+      <section data-settings-pane="rag" class="settings-pane" hidden>
+        <form id="rag-form" class="settings-form">
+          <div class="settings-heading"><h2>检索设置</h2><p>命中的文档片段会显示在查询上下文中，并发送给当前配置的 SQL 生成模型。</p></div>
+          <div class="inline-form"><label>每次最多召回片段<input name="top_k" type="number" min="1" max="8" required></label><button type="submit" class="primary">保存检索设置</button></div>
+          <p class="setting-status" role="status"></p>
+        </form>
+        <div class="settings-heading settings-divider"><h2>文档</h2><p>支持 UTF-8 的 Markdown、TXT、CSV、JSON。单篇上限 60,000 字符。</p></div>
+        <form id="document-form" class="settings-form document-form">
+          <div class="form-grid">
+            <label>文档名称<input name="name" required maxlength="150" placeholder="如：保险字段字典"></label>
+            <label>用于数据源<select name="scope"><option value="insurance">保险源库</option><option value="insurance_demo">保险演示库</option><option value="bird">BIRD Mini-Dev</option><option value="all">所有数据源</option></select></label>
+            <label class="wide">本机文件<input id="document-file" type="file" accept=".md,.txt,.csv,.json,.markdown"></label>
+            <label class="wide">文档内容<textarea name="text" maxlength="60000" required placeholder="选择本机文件，或粘贴业务说明与字段定义。"></textarea></label>
+          </div>
+          <div class="actions"><button type="submit" class="primary">添加文档</button></div>
+          <p class="setting-status" role="status"></p>
+        </form>
+        <div id="document-list" class="document-list"></div>
+      </section>
+    </section>
+    </main>
+  </div>
+</body>
+</html>
