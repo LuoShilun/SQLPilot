@@ -116,7 +116,11 @@ def check_sql(sql: str, catalog: Catalog) -> str:
                 raise QueryError("blocked", "请显式选择字段，源表整行不可作为输出。")
         for star in tree.find_all(exp.Star):
             if not isinstance(star.parent, exp.Count):
-                raise QueryError("blocked", "请显式选择输出字段。COUNT(*) 可用于汇总。")
+                raise QueryError(
+                    "blocked",
+                    "请在主查询、CTE 和子查询中逐一列出所需的开放字段。COUNT(*) 可用于汇总。",
+                    repairable=True,
+                )
         mapping = {"public": {table.name: {c.name: c.datatype for c in table.columns}
                               for table in catalog.tables}}
         try:

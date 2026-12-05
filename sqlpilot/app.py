@@ -67,6 +67,7 @@ class QueryRequest(BaseModel):
     db_id: str = Field(default="", max_length=64, pattern=r"^[a-zA-Z0-9_]*$")
     question: str = Field(min_length=2, max_length=1300)
     mode: Literal["rag", "baseline"] = "rag"
+    prompt_language: Literal["zh", "en"] = "zh"
     use_rag: bool = True
     model_profile_id: str | None = Field(default=None, pattern=MODEL_PROFILE_PATTERN)
 
@@ -112,7 +113,8 @@ def execute_query(request: QueryRequest, on_event=None):
     docs = (WORKSPACE.knowledge(data, request.source, db_id=request.db_id)
             if request.mode == "rag" and request.use_rag else ())
     try:
-        return Pilot(db, model, docs, data.get("rag_top_k", 3)).run(
+        return Pilot(db, model, docs, data.get("rag_top_k", 3),
+                     english_prompt=request.prompt_language == "en").run(
             request.question.strip(), mode=request.mode, limit=100, on_event=on_event,
         )
     finally:

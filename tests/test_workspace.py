@@ -109,6 +109,8 @@ class WorkspaceTests(unittest.TestCase):
         response = self.client.get("/")
         self.assertEqual(response.headers["Cache-Control"], "no-store")
         self.assertRegex(response.text, r'/static/settings\.js\?v=[a-f0-9]{12}')
+        self.assertIn('id="query-prompt-language"', response.text)
+        self.assertIn('name="prompt_language"', response.text)
 
     def test_rag_markdown_sections_keep_questions_with_their_sql(self):
         a = "## 统计保单\n" + "保单统计口径。" * 70 + "\n```sql\nSELECT COUNT(*) FROM policyinfo;\n```"
@@ -144,21 +146,24 @@ class WorkspaceTests(unittest.TestCase):
             model.extract_intent.return_value = Intent("query", "统计琥珀编号数量")
             model.generate.return_value = Candidate("SELECT COUNT(*) FROM product", "", "test")
             question = {"source": "bird", "db_id": "trial", "question": "统计琥珀编号数量"}
-            answer = self.client.post("/api/query/stream", json=question)
+            answer = self.client.post("/api/query/stream", json=question | {"prompt_language": "en"})
             last = json.loads(answer.text.splitlines()[-1])["result"]
             self.assertEqual(last["result"]["rows"], [[1]])
             self.assertIn("产品规则", last["knowledge"][0]["key"])
             self.assertIn(doc["text"], model.generate.call_args.args[2])
+            model.extract_intent.assert_called_once_with(question["question"], "", english_prompt=True)
+            self.assertTrue(model.generate.call_args.args[0].startswith("Review an executed"))
             without = self.client.post("/api/query", json=question | {"use_rag": False}).json()
             self.assertFalse(without["knowledge"])
             self.assertNotIn(doc["text"], model.generate.call_args.args[2])
+            self.assertTrue(model.generate.call_args.args[0].startswith("你负责复核"))
             self.assertEqual(model.extract_intent.call_count, 2)
             self.client.patch(f"/api/settings/documents/{meta['id']}", json={"enabled": False})
             self.assertFalse(self.client.post("/api/query", json=question).json()["knowledge"])
 
     def test_ui_evaluation_uses_only_selected_documents_and_run_models(self):
         question = {"question_id": 1, "db_id": "trial", "difficulty": "simple",
-                    "question": "统计琥珀编号数量", "evidence": "", "SQL": "SELECT COUNT(*) FROM product"}
+                    "question": "统计琥珀编号数量", "evidence": "", "SQL": "SELECT COUNT(id) FROM product"}
         (self.bird / "mini_dev_sqlite.jsonl").write_text(json.dumps(question) + "\n", encoding="utf-8")
         jobs = EvaluationJobs(self.root / "runs")
         text = "琥珀编号指 product 表的 id。"
@@ -181,11 +186,13 @@ class WorkspaceTests(unittest.TestCase):
             doc_ids = {doc["name"]: doc["id"] for doc in options["documents"]}
             self.assertEqual(set(doc_ids), {"产品规则", "额外规则"})
             config = {"model": "generate-variant", "intent_model": "intent-variant", "limit": 1,
+                      "prompt_language": "en",
                       "document_ids": [doc_ids["产品规则"]], "model_profile_id": profile_id}
             rejected = self.client.post("/api/evaluations/runs", json=config | {"mode": "baseline"})
             self.assertEqual(rejected.status_code, 422)
             started = self.client.post("/api/evaluations/runs", json=config)
             self.assertEqual(started.status_code, 202)
+            self.assertEqual(started.json()["prompt_language"], "en")
             run_id = started.json()["id"]
             deadline = time.monotonic() + 5
             while time.monotonic() < deadline and jobs.get(run_id)["status"] in {"queued", "running"}:
@@ -195,6 +202,8 @@ class WorkspaceTests(unittest.TestCase):
             run = history.json()[0]
             self.assertEqual(run["status"], "completed", run.get("message"))
             self.assertEqual(run["summary"]["ex_pct"], 100.0)
+            self.assertEqual(run["prompt_language"], "en")
+            self.assertEqual(run["summary"]["prompt_language"], "en")
             self.assertEqual(run["model"], "generate-variant")
             self.assertEqual(run["intent_model"], "intent-variant")
             self.assertEqual(run["model_profile"]["id"], profile_id)
@@ -204,10 +213,13 @@ class WorkspaceTests(unittest.TestCase):
             download = self.client.get(f"/api/evaluations/runs/{run_id}/predictions")
             self.assertEqual(download.status_code, 200)
             self.assertIn("产品规则", json.loads(download.text)["retrieved_sources"][0])
-            context = model.generate.call_args.args[2]
+            context = model.generate.call_args_list[0].args[2]
+            self.assertTrue(model.generate.call_args_list[0].args[0].startswith("Generate one safe"))
+            model.extract_intent.assert_called_once_with(question["question"], "", english_prompt=True)
             self.assertIn(text, context)
             self.assertNotIn("额外条款", context)
-            self.assertNotIn(question["SQL"], context)
+            for call in model.generate.call_args_list:
+                self.assertNotIn(question["SQL"], call.args[2])
             self.assertEqual(factory.call_args.args[0].model, "generate-variant")
             self.assertEqual(factory.call_args.args[0].base_url, "https://eval.example/v1")
             self.assertEqual(factory.call_args.args[0].api_key, "eval-secret")

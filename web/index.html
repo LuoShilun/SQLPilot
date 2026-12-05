@@ -46,6 +46,7 @@
                 <label for="mode">生成方式 <select id="mode"><option value="rag">完整 Agent</option><option value="baseline">全量 Schema 基线</option></select></label>
                 <label for="use-rag"><input id="use-rag" type="checkbox" checked> 文档 RAG</label>
                 <label for="query-model-profile">模型配置 <select id="query-model-profile"><option value="">默认配置</option></select></label>
+                <label for="query-prompt-language">提示词语言 <select id="query-prompt-language"><option value="zh">中文</option><option value="en">英文</option></select></label>
                 <span class="submit-group"><kbd>Ctrl + Enter</kbd><button id="run" class="primary" type="submit"><span>执行查询</span><span aria-hidden="true">↵</span></button></span>
               </div>
             </form>
@@ -90,6 +91,7 @@
             <label>SQL 生成模型<input name="model" maxlength="120" required></label>
             <label>意图提取模型<input name="intent_model" maxlength="120"></label>
             <label>评测配置<select name="mode"><option value="rag">完整 Agent</option><option value="baseline">全量 Schema 基线</option></select></label>
+            <label>提示词语言<select name="prompt_language"><option value="zh">中文</option><option value="en">英文</option></select></label>
             <label>抽样题数<input name="limit" type="number" min="1" max="500" value="20" required></label>
             <label>抽样种子<input name="seed" type="number" min="0" max="2147483647" value="20261123" required></label>
             <label>正确题重复计时<select name="repeats"><option value="0">仅评测 EX</option><option value="3">3 次 · EX / VES / R-VES</option><option value="5">5 次 · EX / VES / R-VES</option><option value="10">10 次 · EX / VES / R-VES</option></select></label>

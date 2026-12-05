@@ -8,6 +8,7 @@ const runLabels = {
   queued: "排队中", running: "运行中", cancelling: "正在停止", completed: "已完成",
   failed: "失败", cancelled: "已停止", interrupted: "已中断",
 };
+const promptLanguageLabels = { zh: "中文", en: "英文" };
 let chosenRun = null;
 let savedEvaluationModels = {};
 let displayedEvaluationProfile = null;
@@ -84,10 +85,12 @@ function loadEvaluationOptions(options) {
 function runConfiguration(run) {
   const mode = run.mode === "rag" ? "完整 Agent" : "全量 Schema 基线";
   const docs = run.documents.length ? run.documents.map((doc) => doc.name).join("、") : "无";
+  const language = promptLanguageLabels[run.prompt_language ?? run.summary?.prompt_language];
   return [
     mode + " · " + run.total + " 题 · 种子 " + run.seed,
     "SQL 生成 " + run.model + (run.intent_model ? " · 意图提取 " + run.intent_model : ""),
     ...(run.model_profile ? ["模型配置 " + run.model_profile.name + " · " + run.model_profile.wire_api] : []),
+    ...(language ? ["提示词语言 " + language] : []),
     "官方 evidence " + (run.evidence ? "启用" : "关闭") + " · RAG 文档 " + docs,
   ];
 }
@@ -144,8 +147,9 @@ function drawEvaluationHistory(runs) {
   const target = $("#evaluation-history");
   target.replaceChildren();
   if (!runs.length) return;
-  const table = dataTable(["模型", "题数", "配置", "文档", "EX", "状态", ""], runs.map((run) => [
-    run.model, run.total, run.mode === "rag" ? "Agent" : "基线", run.documents.length,
+  const table = dataTable(["模型", "题数", "配置", "提示词语言", "文档", "EX", "状态", ""], runs.map((run) => [
+    run.model, run.total, run.mode === "rag" ? "Agent" : "基线",
+    promptLanguageLabels[run.prompt_language ?? run.summary?.prompt_language] ?? "—", run.documents.length,
     run.summary ? run.summary.ex_pct + "%" : "—", runLabels[run.status], "",
   ]));
   [...table.querySelectorAll("tbody tr")].forEach((row, index) => {
@@ -206,6 +210,7 @@ evaluationForm.addEventListener("submit", async (event) => {
         model: data.get("model"), intent_model: data.get("intent_model") || "",
         model_profile_id: data.get("model_profile_id") || null,
         mode: data.get("mode"), limit: Number(data.get("limit")), seed: Number(data.get("seed")),
+        prompt_language: data.get("prompt_language"),
         repeats: Number(data.get("repeats")), evidence: data.has("evidence"),
         document_ids: data.getAll("document_ids"),
       }),

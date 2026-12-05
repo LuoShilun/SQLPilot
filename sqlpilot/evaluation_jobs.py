@@ -23,6 +23,7 @@ log = logging.getLogger(__name__)
 
 class EvaluationRequest(BaseModel):
     mode: Literal["rag", "baseline"] = "rag"
+    prompt_language: Literal["zh", "en"] = "zh"
     model: str = Field(default="", max_length=120)
     intent_model: str = Field(default="", max_length=120)
     model_profile_id: str | None = Field(default=None, pattern=MODEL_PROFILE_PATTERN)
@@ -107,6 +108,7 @@ class EvaluationJobs:
                 "created_at": now(), "model": settings.model,
                 "model_profile": {"id": profile_id, "name": profile["name"], "wire_api": settings.wire_api},
                 "intent_model": settings.intent_model if request.mode == "rag" else None,
+                "prompt_language": request.prompt_language,
                 "mode": request.mode, "seed": request.seed, "repeats": request.repeats, "evidence": request.evidence,
                 "dataset_revision": provenance.get("dataset_revision"), "dataset_sha256": question_hash,
                 "documents": manifest, "rag_top_k": top_k, "message": "",
@@ -146,12 +148,14 @@ class EvaluationJobs:
         result = {}
         try:
             summary = evaluate(args, settings=settings, documents=docs, document_top_k=top_k,
-                               document_manifest=manifest, progress=progress, cancel=cancel, probe=True)
+                               document_manifest=manifest, progress=progress, cancel=cancel, probe=True,
+                               english_prompt=run["prompt_language"] == "en")
             result.update(status="completed", summary=summary)
         except BenchmarkCancelled:
             result.update(status="cancelled", message="评测已停止。")
         except ModelError as error:
-            result.update(status="failed", message=str(error))
+            prefix = "模型连通性检查失败。" if run["stage"] == "prepare" else ""
+            result.update(status="failed", message=prefix + str(error))
         except (OSError, ValueError):
             log.exception("Unable to read BIRD dataset or save benchmark")
             result.update(status="failed", message="无法读取 BIRD 数据集或写入评测文件。")

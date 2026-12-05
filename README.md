@@ -48,7 +48,7 @@ python -m venv .venv
 1. **Schema Linking。** 按中英词项、字段名和业务别名用 BM25 召回候选表。SQLite 由声明的外键建立无向图，候选表之间按最短路径补齐桥接表。保险库从业务知识中检索术语和指标口径，检索条目提供给模型并显示在页面。
 2. **查询分类与分解。** 根据请求识别筛选、聚合或比较类型，给出对应的结构化查询计划。指标、筛选和分组等摘录帮助模型确定粒度。
 3. **SQL 生成。** 生成模型按 PostgreSQL 或 SQLite 方言输出结构化的操作摘要和一条 SQL。全量 Schema 基线共用同一个生成模型和执行权限。
-4. **执行检查与自纠。** SQL 通过 AST 校验后进入只读执行器。语法、列名或执行错误可触发最多两轮修复。安全拒绝和超时直接结束。每轮修复重新经过相同的校验。成功执行但语义错误的情况由离线 EX 评测区分。
+4. **执行检查与自纠。** SQL 通过 AST 校验后进入只读执行器。语法、列名或执行错误可触发最多两轮修复。SQLite 的完整 Agent 可在预算内依据执行计划重试一次超时查询，并用完整 Schema 和筛选字段的采样结果复核成功执行的 SQL。修订后的 SQL 通过相同的只读校验和执行后才替换原结果。离线 EX 使用参考 SQL 比较最终结果。
 
 完整 Agent 遇到候选范围下没有可执行 SQL 或只能回答部分指标时，会复核完整的可用 Schema。仍缺少数据时，在结果里说明缺失的字段或关联，保留能独立回答的部分，或询问用户可补充的具体条件。BIRD 的 EX 只给完整且执行结果一致的答案计分。
 
@@ -84,12 +84,14 @@ python -m venv .venv
 
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
-.\.venv\Scripts\python.exe -m sqlpilot.benchmark --workers 16 --timeout 20 --repeats 5 --output reports/bird-agent-v3-zh-500
-.\.venv\Scripts\python.exe -m sqlpilot.benchmark --mode baseline --limit 100 --workers 5 --timeout 20 --repeats 0 --output reports/bird-agent-v3-zh-baseline
-.\.venv\Scripts\python.exe -m sqlpilot.compare --full reports/bird-agent-v3-zh-500 --baseline reports/bird-agent-v3-zh-baseline --output reports/bird-agent-v3-zh-paired
+.\.venv\Scripts\python.exe -m sqlpilot.benchmark --workers 16 --timeout 20 --repeats 5 --output reports/bird-agent-v7-500
+.\.venv\Scripts\python.exe -m sqlpilot.benchmark --mode baseline --limit 100 --workers 5 --timeout 20 --repeats 0 --output reports/bird-agent-v7-baseline
+.\.venv\Scripts\python.exe -m sqlpilot.compare --full reports/bird-agent-v7-500 --baseline reports/bird-agent-v7-baseline --output reports/bird-agent-v7-paired
 ```
 
 两种配置使用同一 SQLite 数据、同一生成模型和官方 `evidence`。逐题参考 SQL 只在评分时读取。100 题按数据库和难度分层抽样，默认种子为 `20261123`。全量工作流的前置意图步骤使用独立模型，100 题对照衡量整体工作流的影响。每次基准运行保存版本、样本 ID、每题预测、执行状态、耗时、token、模型和汇总结果，已有 checkpoint 可续跑。使用不同模型或设置时，请指定新的输出目录。
+
+查询工作台和 BIRD 评测均可选择中文或英文提示词，默认中文。评测历史会记录每次使用的语言。命令行用 `--prompt-language en` 可切换为英文。使用相同的 `--limit` 和 `--seed`，并为两种语言分别指定输出目录，可逐题比较。
 
 | 指标 | 本地实现 |
 |---|---|

@@ -114,11 +114,17 @@ def evaluate(args: argparse.Namespace, *, settings: Settings | None = None,
              documents: tuple[Knowledge, ...] = (), document_top_k: int = 3,
              document_manifest: list[dict] | None = None,
              progress: Callable[[str, int, int], None] | None = None,
-             cancel: Event | None = None, probe: bool = False) -> dict:
+             cancel: Event | None = None, probe: bool = False,
+             question_ids: set[int] | None = None, english_prompt: bool = False) -> dict:
     settings = settings or Settings.load()
     dataset = (args.dataset or settings.bird_dir).resolve()
     dataset_rows, dataset_hash, provenance = read_dataset(dataset)
-    rows = sample_rows(dataset_rows, args.limit, args.seed)
+    if question_ids is None:
+        rows = sample_rows(dataset_rows, args.limit, args.seed)
+    else:
+        rows = [row for row in dataset_rows if row["question_id"] in question_ids]
+        if not rows or len(rows) != len(question_ids):
+            raise ValueError("指定的 BIRD 题号为空，或包含数据集中不存在的题号。")
     if probe and progress:
         progress("prepare", 0, len(rows))
     check_cancel(cancel)
@@ -133,13 +139,15 @@ def evaluate(args: argparse.Namespace, *, settings: Settings | None = None,
     run_config = {
         "mode": args.mode, "model": settings.model, "evidence": args.evidence,
         "intent_model": settings.intent_model if args.mode == "rag" else None,
-        "pipeline_revision": "20261204-agent-v3-zh",
+        "pipeline_revision": "20261205-agent-v7-query-semantics",
         "repairs": args.repairs, "question_hash": dataset_hash, "seed": args.seed,
         "ids": [row["question_id"] for row in rows], "query_timeout_s": args.timeout,
     }
     if document_manifest is not None:
         run_config["rag_documents"] = document_manifest
         run_config["rag_top_k"] = document_top_k
+    if english_prompt:
+        run_config["prompt_language"] = "en"
     config_path = args.output / "config.json"
     if config_path.is_file() and json.loads(config_path.read_text(encoding="utf-8")) != run_config:
         raise ValueError("Existing checkpoint settings differ. Use a new output directory.")
@@ -187,7 +195,7 @@ def evaluate(args: argparse.Namespace, *, settings: Settings | None = None,
             model.probe(include_intent=args.mode == "rag")
         check_cancel(cancel)
         engines = {db_id: Pilot(database, model, tuple(doc for doc in documents if doc.bird_db_id in ("", db_id)),
-                                 document_top_k)
+                                 document_top_k, english_prompt=english_prompt)
                    for db_id, database in databases.items()}
         records = []
         with ThreadPoolExecutor(max_workers=args.workers) as pool, checkpoint.open("a", encoding="utf-8") as out:
@@ -226,6 +234,7 @@ def evaluate(args: argparse.Namespace, *, settings: Settings | None = None,
     results.write_text("".join(json.dumps(item, ensure_ascii=False) + "\n" for item in records), encoding="utf-8")
     summary = summarize(records) | {
         "mode": args.mode, "model": settings.model, "evidence": args.evidence,
+        "prompt_language": "en" if english_prompt else "zh",
         "intent_model": settings.intent_model if args.mode == "rag" else None,
         "timing_repeats": args.repeats, "sample_seed": args.seed, "dataset_sha256": dataset_hash,
         "dataset_revision": provenance.get("dataset_revision"), "python": platform.python_version(),
@@ -246,6 +255,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Run Text-to-SQL evaluation on BIRD Mini-Dev SQLite.")
     parser.add_argument("--dataset", type=Path)
     parser.add_argument("--mode", choices=("baseline", "rag"), default="rag")
+    parser.add_argument("--prompt-language", choices=("zh", "en"), default="zh")
     parser.add_argument("--limit", type=int)
     parser.add_argument("--seed", type=int, default=20261123)
     parser.add_argument("--workers", type=int, default=8)
@@ -257,7 +267,7 @@ def main() -> None:
     args = parser.parse_args()
     if (args.limit is not None and args.limit < 1) or not (1 <= args.workers <= 32) or not (0 <= args.repairs <= 3) or args.repeats < 0 or args.timeout <= 0:
         parser.error("limits must be positive, workers must be 1–32, and repairs must be 0–3")
-    print(json.dumps(evaluate(args), ensure_ascii=False, indent=2))
+    print(json.dumps(evaluate(args, english_prompt=args.prompt_language == "en"), ensure_ascii=False, indent=2))
 
 
 if __name__ == "__main__":

@@ -1,4 +1,5 @@
 import math
+import re
 import sqlite3
 import time
 from contextlib import closing
@@ -70,6 +71,55 @@ class SQLiteDatabase:
         if action == sqlite3.SQLITE_FUNCTION and (arg2 or "").casefold() in SQLITE_FUNCTIONS:
             return sqlite3.SQLITE_OK
         return sqlite3.SQLITE_DENY
+
+    def column_profiles(self, columns: list[tuple[str, str]]) -> dict[str, dict]:
+        profiles = {}
+        with closing(self._connect()) as connection:
+            connection.set_authorizer(self._authorize)
+            deadline = time.perf_counter() + .3
+            connection.set_progress_handler(lambda: time.perf_counter() >= deadline, 1000)
+            for table, column in columns:
+                if time.perf_counter() >= deadline:
+                    break
+                table_id, column_id = ('"' + name.replace('"', '""') + '"' for name in (table, column))
+                try:
+                    sample = connection.execute(
+                        f"SELECT DISTINCT {column_id} FROM {table_id} WHERE {column_id} IS NOT NULL LIMIT 13"
+                    ).fetchall()
+                except sqlite3.Error:
+                    continue
+                sampled = [value for (value,) in sample]
+                profile = {}
+                if 0 < len(sampled) < 13 and all(
+                    isinstance(value, (int, float)) or isinstance(value, str) and len(value) <= 80
+                    for value in sampled
+                ):
+                    profile["values"] = sampled
+                else:
+                    numbers = [value for value in sampled if isinstance(value, (int, float)) and math.isfinite(value)]
+                    if numbers:
+                        profile["sample_numeric_range"] = [min(numbers), max(numbers)]
+                    markers = {"", "-", "--", "?", "n/a", "none", "unknown", "null", "\\n"}
+                    text = [value for value in sampled if isinstance(value, str)]
+                    if sentinels := [value for value in text if value.strip().casefold() in markers
+                                     or value.strip().casefold().startswith(("no ", "not recorded", "unknown "))]:
+                        profile["sample_sentinel_values"] = sentinels
+                    if durations := [value for value in text if re.fullmatch(r"\d{1,3}:\d{2}(?:\.\d{1,6})?", value)]:
+                        profile["sample_time_text"] = durations[:3]
+                    if any("," in value for value in text):
+                        profile["sample_contains_commas"] = True
+                if profile:
+                    profiles[f"{table}.{column}"] = profile
+        return profiles
+
+    def explain(self, sql: str) -> list[str]:
+        sql = check_sql(sql, self.catalog)
+        with closing(self._connect()) as connection:
+            connection.set_authorizer(self._authorize)
+            try:
+                return [row[3] for row in connection.execute("EXPLAIN QUERY PLAN " + sql).fetchmany(16)]
+            except sqlite3.Error:
+                return []
 
     def execute(self, sql: str, *, timeout: float = 8, limit: int | None = 100,
                 prevalidated: bool = False) -> Result:

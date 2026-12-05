@@ -8,6 +8,7 @@ const submit = $("#run");
 const mode = $("#mode");
 const useRag = $("#use-rag");
 const queryProfile = $("#query-model-profile");
+const queryPromptLanguage = $("#query-prompt-language");
 let outcome = null;
 let activeTab = "result";
 let catalogSequence = 0;
@@ -314,6 +315,7 @@ function rememberQuery(payload, result) {
       birdDb.value = entry.payload.db_id;
       mode.value = entry.payload.mode;
       queryProfile.value = entry.payload.model_profile_id ?? "";
+      queryPromptLanguage.value = entry.payload.prompt_language ?? "zh";
       useRag.checked = entry.payload.use_rag;
       useRag.disabled = mode.value !== "rag";
       question.value = entry.payload.question;
@@ -380,9 +382,10 @@ $("#query-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   if (submit.disabled) return;
   const payload = { question: question.value.trim(), source: source.value, db_id: birdDb.value, mode: mode.value,
-    use_rag: mode.value === "rag" && useRag.checked, model_profile_id: queryProfile.value || null };
+    use_rag: mode.value === "rag" && useRag.checked, model_profile_id: queryProfile.value || null,
+    prompt_language: queryPromptLanguage.value };
   if (payload.question.length < 2) return;
-  const inputs = [submit, source, birdDb, mode, useRag, queryProfile];
+  const inputs = [submit, source, birdDb, mode, useRag, queryProfile, queryPromptLanguage];
   inputs.forEach((input) => { input.disabled = true; });
   outcome = { status: "pending", attempts: [], tables: [], bridges: [], knowledge: [], events: [], elapsed_ms: 0 };
   drawRetrieval();
